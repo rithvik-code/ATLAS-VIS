@@ -893,16 +893,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if dist.exists():
         app.mount("/assets", StaticFiles(directory=str(dist / "assets")), name="assets")
 
+        # The HTML shell must always be revalidated: its hashed asset names change
+        # on every build, and a cached shell keeps a browser running the previous
+        # bundle after a redeploy (old bug reports against new code).
+        shell_headers = {"Cache-Control": "no-cache, must-revalidate"}
+
         @app.get("/")
         def index() -> FileResponse:
-            return FileResponse(str(dist / "index.html"))
+            return FileResponse(str(dist / "index.html"), headers=shell_headers)
 
         @app.get("/{path:path}")
         def spa_fallback(path: str) -> Any:
             candidate = dist / path
             if candidate.is_file():
-                return FileResponse(str(candidate))
-            return FileResponse(str(dist / "index.html"))
+                headers = shell_headers if candidate.name == "index.html" else None
+                return FileResponse(str(candidate), headers=headers)
+            return FileResponse(str(dist / "index.html"), headers=shell_headers)
     else:
         @app.get("/")
         def root() -> JSONResponse:
