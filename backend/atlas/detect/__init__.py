@@ -51,4 +51,6 @@ def create_detector(settings: Settings, kind: str | None = None) -> Detector:
                 "only label generic objects",
                 exc,
             )
-    return ClassicalDetector()
+    # No semantic model: report what foreground subtraction actually supports
+    # instead of guessing categories from colour.
+    return ClassicalDetector(semantic_labels=False)

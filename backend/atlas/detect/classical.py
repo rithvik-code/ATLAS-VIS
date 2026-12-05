@@ -49,9 +49,19 @@ def _dist(h: float, lo: float, hi: float) -> float:
 class ClassicalDetector:
     name = "classical"
 
-    def __init__(self, min_area_ratio: float = 0.0025, max_area_ratio: float = 0.55) -> None:
+    def __init__(
+        self,
+        min_area_ratio: float = 0.0025,
+        max_area_ratio: float = 0.55,
+        semantic_labels: bool = True,
+    ) -> None:
         self.min_area_ratio = min_area_ratio
         self.max_area_ratio = max_area_ratio
+        # The hue/shape rules were tuned for the controlled demo scenes, where a
+        # cyan box really is the bottle. On real footage they confidently invent
+        # categories (a face becomes "cup" at 0.89). When this detector is only a
+        # fallback, it must report what it can actually support: "object".
+        self.semantic_labels = semantic_labels
         self._background: np.ndarray | None = None
         self._frame_count = 0
 
@@ -220,6 +230,10 @@ class ClassicalDetector:
             "bright_fraction": round(bright, 3),
             "classifier": "shape-colour-heuristic/v1",
         }
+
+        if not self.semantic_labels:
+            attributes["classifier"] = "foreground-only/v1 (no semantic model loaded)"
+            return "object", 0.35, attributes
 
         def pick(
             label: str, base: float, hue_name: str | None = None, weight: float = 0.35

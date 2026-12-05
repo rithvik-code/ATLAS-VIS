@@ -309,8 +309,11 @@ data/           atlas.db, evidence/, uploads/, eval/
 - **Detector choice decides the labels.** `auto` prefers YOLOv8n on ONNX Runtime
   (`models/yolov8n.onnx`, 80 COCO classes, no torch), then Ultralytics, then the
   CPU baseline. The baseline detects appearance change against a background plate
-  and can only guess phases/colours, so it produces generic `object` entries on
-  real footage — if the dashboard shows those, the ONNX weights are missing.
+  and cannot tell a face from a mug. As an automatic fallback it now reports only
+  `object` (0.35) instead of guessing categories — if the dashboard shows generic
+  `object` entries, the ONNX weights are missing. The tuned hue/shape labels are
+  still used by the synthetic demo and evaluation scenes, which is what they were
+  built for.
   Regenerate them with
   `yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12` into `models/`.
 - **Nothing here learns new object classes.** YOLO is COCO-pretrained; the identity
