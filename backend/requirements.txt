@@ -1,0 +1,29 @@
+# ATLAS backend — CPU-only defaults.
+# Python 3.10+ (tested on 3.12 and 3.14).
+
+# --- core runtime ---------------------------------------------------------
+numpy>=1.26
+opencv-python>=4.9
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+
+# --- retrieval ------------------------------------------------------------
+# Optional accelerator. ATLAS falls back to a NumPy matrix product when the
+# import fails, so this is not required.
+faiss-cpu>=1.7 ; platform_system != "Darwin"
+
+# --- detection ------------------------------------------------------------
+# Optional: enables the YOLO detector. Pulls in torch (~2 GB). Without it,
+# ATLAS uses the built-in CPU background-subtraction detector.
+# ultralytics>=8.2
+
+# --- optional semantics ---------------------------------------------------
+# CLIP embeddings (ATLAS_EMBEDDER=clip) need torch + transformers:
+# torch>=2.2
+# transformers>=4.40
+
+# --- development ----------------------------------------------------------
+pytest>=8.0
+httpx>=0.27

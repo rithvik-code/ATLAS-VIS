@@ -1,0 +1,42 @@
+# runtime data (database, evidence JPEGs, uploads, eval databases)
+data/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# node / build output
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# model weights
+*.pt
+*.onnx
+*.engine
+!yolov8n.pt.placeholder
+
+# secrets and local config
+.env
+.env.local
+
+# logs and scratch
+*.log
+eval_quick*.log
+eval_final.log
+seed_final.log
+bun_install.log
+frame0_debug.png
+mask_debug.png
+detect_debug.png
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
