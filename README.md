@@ -244,6 +244,24 @@ Use the same variable for every command (`storage`, `purge`, `serve`) so they al
 database. There is no automatic delete-on-close: persistence is what makes identity, timeline
 and QA work, so retention stays an explicit decision.
 
+## Running it on the web
+
+ATLAS is a Python server, so hosting it means a Docker host, not a static one. The
+repository ships a `Dockerfile` (bun builds the dashboard, Python serves API + UI)
+and a `render.yaml` blueprint for Render's free instance type.
+
+```bash
+docker build -t atlas .
+docker run --rm -p 8010:8010 -v "$PWD/data:/data" atlas   # http://127.0.0.1:8010
+```
+
+The image is CPU-only and leaves out torch/ultralytics so it fits in 512 MB; the
+detector is the built-in `classical` baseline there. **Render's free disk is
+ephemeral** — memory is lost whenever the service redeploys, restarts or sleeps.
+For a free host that keeps the memory, use an Oracle Cloud Always Free VM with a
+block volume at `/data`. Hosting trade-offs, exact steps, and the reason ATLAS
+must not be exposed publicly without auth are in [DEPLOY.md](DEPLOY.md).
+
 ## Project layout
 
 ```
@@ -263,6 +281,9 @@ backend/
     api/        app.py
     cli.py
   tests/        test_atlas.py
+Dockerfile      container image (API + built dashboard)
+render.yaml     free Render blueprint
+DEPLOY.md       free hosting routes and their trade-offs
   run.py        requirements.txt
 frontend/
   src/          App.tsx, pages/, components/, lib/

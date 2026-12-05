@@ -1,0 +1,31 @@
+# Recorded memory is mounted, never baked into the image.
+data/
+
+# Secrets and local config stay out of the build context.
+.env
+.env.local
+
+# Build tooling and previous artifacts.
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Model weights: the image uses the classical detector.
+*.pt
+*.onnx
+*.engine
+
+# Repository and editor noise.
+.git/
+.gitignore
+.vscode/
+.idea/
+.freebuff/
+docs/
+research/
+*.log
+server.log

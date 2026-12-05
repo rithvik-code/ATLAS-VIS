@@ -1,0 +1,23 @@
+# Render blueprint — free plan, no card required for the free instance type.
+# New → Blueprint → pick this repository. Render injects PORT; the image binds it.
+#
+# Free plan facts that matter for ATLAS: 0.1 CPU / 512 MB RAM, the service sleeps
+# after 15 minutes without traffic (~1 min to wake), and the filesystem is
+# ephemeral — /data is lost on redeploy or spin-down. See DEPLOY.md.
+services:
+  - type: web
+    name: atlas
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/status
+    autoDeploy: true
+    envVars:
+      - key: ATLAS_DATA_DIR
+        value: /data
+      - key: ATLAS_DETECTOR
+        value: classical
+      - key: ATLAS_EMBEDDER
+        value: local
+      - key: ATLAS_LOG_LEVEL
+        value: INFO
