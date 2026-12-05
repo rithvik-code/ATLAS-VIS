@@ -44,6 +44,7 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
   const [changes, setChanges] = useState<Change[]>([]);
   const [info, setInfo] = useState({ session: 0, frames: 0, objects: 0, detections: 0 });
   const [lastEvidence, setLastEvidence] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const stopTracks = useCallback(() => {
     if (timerRef.current !== null) {
@@ -53,6 +54,25 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  const applyResult = useCallback((result: LiveFrameResponse) => {
+    setBoxes(result.outcome.boxes);
+    setInfo({
+      session: result.session_id,
+      frames: result.processed_frames,
+      objects: result.objects,
+      detections: result.outcome.detections,
+    });
+    if (result.outcome.changes.length > 0) {
+      const stamped = result.outcome.changes.map((change) => ({
+        ...change,
+        at: new Date().toISOString(),
+      }));
+      setChanges((previous) => [...stamped, ...previous].slice(0, 10));
+    }
+    const withEvidence = result.outcome.boxes.find((box) => box.object_id);
+    if (withEvidence) setLastEvidence(null);
   }, []);
 
   const capture = useCallback(async () => {
@@ -70,30 +90,36 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
       if (!context) return;
       context.drawImage(video, 0, 0, width, height);
       const frame = canvas.toDataURL("image/jpeg", 0.72);
-      const result: LiveFrameResponse = await api.liveFrame(sessionRef.current, frame);
-      if (!mounted.current) return;
-      setBoxes(result.outcome.boxes);
-      setInfo({
-        session: result.session_id,
-        frames: result.processed_frames,
-        objects: result.objects,
-        detections: result.outcome.detections,
-      });
-      if (result.outcome.changes.length > 0) {
-        const stamped = result.outcome.changes.map((change) => ({
-          ...change,
-          at: new Date().toISOString(),
-        }));
-        setChanges((previous) => [...stamped, ...previous].slice(0, 10));
+      try {
+        const result = await api.liveFrame(sessionRef.current, frame);
+        if (!mounted.current) return;
+        setNotice(null);
+        setError(null);
+        applyResult(result);
+      } catch (err) {
+        // Live sessions live in server memory, so a redeploy, an idle sleep or a
+        // restart drops them. Rather than stranding the user on a 404, open a
+        // fresh session and retry the frame in it.
+        const message = err instanceof Error ? err.message : String(err);
+        if (!message.includes("is not active")) throw err;
+        const started = await api.liveStart(`Live observation · ${new Date().toLocaleTimeString()}`);
+        if (!mounted.current) return;
+        sessionRef.current = started.session_id;
+        const result = await api.liveFrame(started.session_id, frame);
+        if (!mounted.current) return;
+        setNotice(
+          `The server restarted, so this continues in session ${started.session_id}. ` +
+            `Earlier frames are already stored.`
+        );
+        setError(null);
+        applyResult(result);
       }
-      const withEvidence = result.outcome.boxes.find((box) => box.object_id);
-      if (withEvidence) setLastEvidence(null);
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
       busyRef.current = false;
     }
-  }, []);
+  }, [applyResult]);
 
   const start = async () => {
     setError(null);
@@ -139,7 +165,10 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
       try {
         await api.liveStop(sessionId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        // A restarted server has nothing to finalise; that is not an error the
+        // user needs to see after pressing Stop.
+        const message = err instanceof Error ? err.message : String(err);
+        if (!message.includes("is not active")) setError(message);
       }
       refreshAll();
     }
@@ -237,6 +266,11 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
 
       {error ? (
         <div className="rounded-xl border border-rose/30 bg-rose/10 p-4 text-sm text-rose">{error}</div>
+      ) : null}
+      {notice ? (
+        <div className="rounded-xl border border-amber/30 bg-amber/10 p-4 text-[12px] text-amber">
+          {notice}
+        </div>
       ) : null}
 
       <div className={cx("grid gap-4", fullscreen ? "xl:grid-cols-[1fr_380px]" : "xl:grid-cols-[1.5fr_1fr]")}>
@@ -384,9 +418,13 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
                 remain browsable in Visual Memory after you stop.
               </li>
               <li>
-                With the CPU background-subtraction baseline, a still camera and an object entering
-                the frame is the expected workflow; YOLO, when installed, detects static objects
-                directly.
+                Detection runs on the ONNX YOLO model, so a person standing still is labelled
+                `person`. If the model is missing the server falls back to foreground subtraction,
+                which can only report generic `object` — `/api/status` shows which one is live.
+              </li>
+              <li>
+                A live session lives in server memory: if the server restarts or sleeps, a new
+                session starts automatically and the page tells you, instead of failing.
               </li>
               <li>
                 Ambiguous identity matches become hypotheses, never silent merges.
