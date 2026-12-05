@@ -98,20 +98,42 @@ then on recognises that object by the name you gave it — across labels and acr
 
 ## The dashboard
 
-Seven sections, all driven by real API data — no placeholder charts:
+Eight sections, all driven by real API data — no placeholder charts:
 
 1. **Overview** — system status, memory statistics, event composition, live 3D memory network.
 2. **Live Observation** — webcam capture, per-frame boxes, change feed, persisted session.
-3. **Visual Memory** — object grid, evidence trail, relations, identity hypotheses with accept/reject.
-4. **Timeline** — object-level change events grouped by day, with the evidence frame.
-5. **Spatial Map** — last known layout, verified vs estimated relations.
-6. **Ask ATLAS** — grounded answers with confidence, caveats and the evidence they cite.
-7. **Research Lab** — learned identity model (train, held-out metrics, candidate comparison),
+   Fullscreen mode (button, `F`, or double-click the video) fills the viewport for recording.
+3. **Intelligence** — scene composition, identity health, anomaly watchlist, multi-session
+   memory, an estimated monocular layout canvas, explainable identity decisions and natural
+   language evidence search. All computed from the observations in SQLite.
+4. **Visual Memory** — object grid, evidence trail, relations, identity hypotheses with accept/reject.
+5. **Timeline** — object-level change events grouped by day, with the evidence frame.
+6. **Spatial Map** — last known layout, verified vs estimated relations.
+7. **Ask ATLAS** — grounded answers with confidence, caveats and the evidence they cite.
+8. **Research Lab** — learned identity model (train, held-out metrics, candidate comparison),
    object enrollment, measured comparison of three approaches, QA checks, dataset licences.
 
-Three performance modes (**Cinematic / Balanced / Efficient**) control 3D density and
-particles. `prefers-reduced-motion` and missing WebGL automatically fall back to a 2D SVG
-network.
+Section changes fly through a canvas-rendered corridor (`<canvas>` 2D: projected particles,
+hex portal, horizon grid) and the route swaps while the overlay is opaque. `1–8` and
+`← / →` navigate from the keyboard. Three performance modes (**Cinematic / Balanced /
+Efficient**) control 3D density and particles; `prefers-reduced-motion`, missing WebGL or
+Efficient mode skip the transition and the 3D network falls back to SVG.
+
+### What the Intelligence section computes
+
+| Panel | Source of truth | Method |
+| --- | --- | --- |
+| Scene composition | `objects` × `observations` | grouped counts and mean detector confidence |
+| Identity health | `observations.identity_state` | share of confirmed / hypothesis / tentative evidence |
+| Anomaly watchlist | observations, relations | fragmentation, duplicate boxes (IoU ≥ 0.6), confidence outliers (median + MAD), unresolved and stale identities |
+| Multi-session memory | `objects.session_count` | identities observed in more than one session |
+| Estimated layout | latest box per identity | pinhole ground-plane inverse: box bottom gives depth, offset scales with depth |
+| Explanation | observations, hypotheses, enrollment | the signals actually stored — no invented per-signal weights |
+| Evidence search | observations | parsed label / zone / time / state filters plus a name substring fallback |
+
+These are read-only derivations: nothing is written back and no panel fabricates a value when
+the memory is empty. The layout is a monocular estimate, explicitly not metric 3D, and the
+activity projection is a seasonal-naive baseline rather than a trained forecaster.
 
 ## How it works
 
@@ -140,7 +162,11 @@ measured results: [EXPERIMENTS.md](EXPERIMENTS.md) · plan: [ROADMAP.md](ROADMAP
 
 With no trained model the thresholds are the hand-set `ATLAS_REID_HIGH` / `ATLAS_REID_LOW`
 (0.90 / 0.74). After `atlas.cli train` they are the calibrated ones stored with the active
-model (0.9144 / 0.8875 for the shipped demo model), applied in the learned projection space.
+model, applied in the learned projection space. They are per-model, not global: the model
+currently active on this machine (v5, `lda_16`, fitted on 9,000 views) uses
+0.9587 / 0.9463, and `/api/status` always reports the values actually in use. Tighter
+thresholds trade recall for fewer false merges — check the held-out table in the Research Lab
+before assuming a new model is better end-to-end.
 Enrolled objects carry their own threshold, measured against everything already in memory.
 
 A short-horizon track that dies and restarts within 6 s and 0.20 normalised distance of a
@@ -157,6 +183,67 @@ first sighting, last sighting, highest-confidence sighting and the largest posit
 survive; redundant frames and their JPEGs are pruned. The audit log records how many were
 pruned.
 
+## Where data is stored
+
+Everything ATLAS writes lives under one directory, `data/` inside the project
+(`C:\Users\<you>\Documents\CompVis\data` here). Nothing is sent anywhere; there is no
+account and no cloud dependency.
+
+| Path | What it holds | Grows with |
+| --- | --- | --- |
+| `data/atlas.db` (+ `-wal`, `-shm`) | sessions, objects, observations, embeddings, events, relations, models, audit | every processed frame |
+| `data/evidence/session_NNNN/*.jpg` | the actual crop for each observation and scene change | evidence kept, ~8–25 KB per JPEG |
+| `data/uploads/` | copies of files you uploaded for ingestion | each upload |
+| `data/eval/` | one throwaway SQLite database per evaluation run | each `eval` |
+| `data/models/` | reserved for model files (trained weights live in SQLite) | usually empty |
+
+Outside `data/`, the repository also holds `yolov8n.pt` (6.5 MB, the YOLO weights) and
+`frontend/node_modules` (~220 MB, build tooling) — development files, not memory.
+
+Check the real numbers at any time:
+
+```powershell
+cd backend
+python -m atlas.cli storage      # per-area sizes, per-session evidence, row counts
+```
+
+### Reclaiming space
+
+Cleanup is explicit and dry-runs by default. Nothing is deleted unless `--yes` is passed.
+
+```powershell
+python -m atlas.cli purge --eval --uploads                      # preview scratch cleanup
+python -m atlas.cli purge --eval --uploads --yes                # delete eval DBs + uploads
+python -m atlas.cli purge --sessions-older-than 7               # preview forgetting old sessions
+python -m atlas.cli purge --sessions-older-than 7 --yes --vacuum  # apply, then compact SQLite
+python -m atlas.cli purge --session 21 27 --yes                 # forget specific sessions
+python -m atlas.cli purge --all-sessions --yes --vacuum         # forget everything recorded
+```
+
+Purging a session deletes its observations, events and evidence folder through the schema's
+cascades, then removes identities left with no evidence at all. **Enrolled objects are kept**
+because you taught those deliberately. Trained identity models live in `identity_models` and
+survive any purge, so re-observing an object reuses the same calibrated matcher.
+
+What cannot be recovered: deleted evidence, observations and events. Re-ingesting the footage
+rebuilds them, but object/identity IDs will be new. Back up `data/` before a destructive purge
+if the memory matters.
+
+### Keeping it out of OneDrive
+
+This project sits inside OneDrive, so every evidence JPEG also syncs to the cloud. To keep
+recordings local only, point the data directory somewhere outside OneDrive before starting the
+API:
+
+```powershell
+$env:ATLAS_DATA_DIR = "C:\atlas-data"
+python backend/run.py --port 8010
+```
+
+Use the same variable for every command (`storage`, `purge`, `serve`) so they all read the same
+database. There is no automatic delete-on-close: persistence is what makes identity, timeline
+and QA work, so retention stays an explicit decision.
+
 ## Project layout
 
 ```
@@ -169,6 +256,8 @@ backend/
     memory/     store.py index.py identity.py spatial.py changes.py engine.py
     ingest/     scenes.py demo.py video.py live.py sampler.py
     reasoning/  query.py answer.py vlm.py
+    intel/      analytics.py (scene report, anomalies, layout, explain, search)
+    maintenance.py  storage report + opt-in purge
     train/      metric.py synthetic.py pipeline.py enroll.py registry.py runtime.py
     evaluation/ metrics.py baselines.py harness.py
     api/        app.py

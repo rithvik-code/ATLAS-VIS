@@ -367,6 +367,180 @@ export interface TrainingStatus {
   defaults: { high: number; low: number; source: string };
 }
 
+export interface SceneComposition {
+  label: string;
+  objects: number;
+  observations: number;
+  mean_confidence: number;
+  mean_identity: number;
+}
+
+export interface SceneAnomaly {
+  kind: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  detail: string;
+  object_ids: number[];
+  evidence_object: number | null;
+  metric: Record<string, number>;
+}
+
+export interface LayoutAnchor {
+  object_id: number;
+  name: string;
+  label: string;
+  zone: string | null;
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  observed_at: string;
+  confidence: number;
+}
+
+export interface LayoutData {
+  anchors: LayoutAnchor[];
+  session_id: number | null;
+  camera: { model: string; fov_deg: number; depth_span: number };
+  method: string;
+  caveat: string;
+}
+
+export interface IntelligenceReport {
+  generated_at: string;
+  totals: { sessions: number; objects: number; observations: number; relations: number; anomalies: number };
+  composition: SceneComposition[];
+  zones: Array<{ zone: string; observations: number; objects: number }>;
+  activity: Array<{ hour: number; observations: number }>;
+  forecast: {
+    available: boolean;
+    method: string;
+    days_observed?: number;
+    recent_day_factor?: number;
+    total_expected_tomorrow?: number;
+    caveat: string;
+    points: Array<{ hour: number; expected: number }>;
+  };
+  identity_health: {
+    observations: number;
+    confirmed: number;
+    hypothesis: number;
+    tentative: number;
+    resolved_ratio: number;
+    open_hypotheses: number;
+    enrolled_objects: number;
+    mean_identity_confidence: number;
+  };
+  recurrence: Array<{
+    object_id: number;
+    name: string;
+    label: string;
+    sessions: number;
+    observations: number;
+    confidence: number;
+    first_seen: string;
+    last_seen: string;
+  }>;
+  anomalies: SceneAnomaly[];
+  layout: LayoutData;
+  recent_sessions: Array<{
+    id: number;
+    name: string;
+    source_type: string;
+    started_at: string;
+    status: string;
+    observations: number;
+  }>;
+  empty: boolean;
+}
+
+export interface ExplanationSignal {
+  name: string;
+  value: number | string;
+  reading: string;
+}
+
+export interface Explanation {
+  object: {
+    id: number;
+    label: string;
+    name: string;
+    status: string;
+    identity_confidence: number;
+    observation_count: number;
+    session_count: number;
+    first_seen: string;
+    last_seen: string;
+  };
+  verdict: {
+    state: string;
+    confidence: number;
+    high_threshold: number | null;
+    low_threshold: number | null;
+    model_version: number | null;
+    enrolled: boolean;
+    enrollment_threshold: number | null;
+  };
+  signals: ExplanationSignal[];
+  sources: Array<{ source: string; observations: number }>;
+  sessions: number[];
+  hypotheses: Array<{
+    id: number;
+    score: number;
+    state: string;
+    reason: string;
+    created_at: string;
+    resolved_at: string | null;
+    candidate: string;
+  }>;
+  relations: Array<{
+    predicate: string;
+    state: string;
+    confidence: number;
+    occurrences: number;
+    target: string | null;
+  }>;
+  evidence: Array<{
+    observation_id: number;
+    observed_at: string;
+    confidence: number;
+    identity_confidence: number;
+    identity_state: string;
+    zone: string | null;
+    image: string | null;
+  }>;
+  caveats: string[];
+}
+
+export interface SearchMatch {
+  observation_id: number;
+  object_id: number;
+  name: string;
+  label: string;
+  zone: string | null;
+  observed_at: string;
+  confidence: number;
+  identity_confidence: number;
+  identity_state: string;
+  image: string | null;
+}
+
+export interface SearchResult {
+  query: string;
+  interpreted: boolean;
+  filters: {
+    labels: string[];
+    zones: string[];
+    time_window: string | null;
+    identity_state: string | null;
+    free_text: string | null;
+  };
+  total: number;
+  matches: SearchMatch[];
+  note: string;
+}
+
 export interface TimelineData {
   events: AtlasEvent[];
   days: Array<{ date: string; events: number; appear: number; disappear: number; move: number; other: number }>;
@@ -468,6 +642,13 @@ export const api = {
     ),
   audit: () => request<{ audit: Array<Record<string, unknown>> }>("/api/audit?limit=60"),
   evalRuns: () => request<{ runs: EvalRun[] }>("/api/eval/runs?limit=10"),
+  intelligence: () => request<IntelligenceReport>("/api/intelligence"),
+  explain: (objectId: number) => request<Explanation>(`/api/objects/${objectId}/explain`),
+  search: (query: string, limit = 40) =>
+    request<SearchResult>("/api/search", {
+      method: "POST",
+      body: JSON.stringify({ query, limit }),
+    }),
   training: () => request<TrainingStatus>("/api/training"),
   train: (params?: Record<string, number | boolean>) =>
     request<{ job_id: string }>("/api/train", {

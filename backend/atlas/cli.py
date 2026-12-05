@@ -6,6 +6,8 @@
     python -m atlas.cli train              # fit + validate the identity model
     python -m atlas.cli enroll --name "mug" --images photos/
     python -m atlas.cli stats              # print a memory summary
+    python -m atlas.cli storage            # where data lives and how big it is
+    python -m atlas.cli purge --eval       # see what cleanup would free (dry run)
     python -m atlas.cli ask "where is the laptop"
 """
 
@@ -140,6 +142,61 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_storage(args: argparse.Namespace) -> int:
+    from atlas.maintenance import storage_report
+
+    settings = get_settings()
+    db = _db(settings)
+    print(json.dumps(storage_report(db, settings), indent=2))
+    return 0
+
+
+def cmd_purge(args: argparse.Namespace) -> int:
+    from atlas.maintenance import human_bytes, purge
+
+    settings = get_settings()
+    db = _db(settings)
+    scoped = bool(
+        args.all_sessions
+        or args.session_ids
+        or args.sessions_older_than is not None
+        or args.eval
+        or args.uploads
+    )
+    if not scoped:
+        print(
+            "No scope given, so nothing was deleted. Choose what to remove:\n"
+            "  --sessions-older-than DAYS   forget sessions finished before that age\n"
+            "  --session ID [ID ...]        forget specific sessions\n"
+            "  --all-sessions               forget every recorded session\n"
+            "  --eval                       delete evaluation scratch databases\n"
+            "  --uploads                    delete uploaded source files\n"
+            "Dry run unless --yes is passed. Run `atlas storage` to see the current sizes."
+        )
+        return 1
+    result = purge(
+        db,
+        settings,
+        older_than_days=args.sessions_older_than,
+        all_sessions=args.all_sessions,
+        session_ids=args.session_ids,
+        include_eval=args.eval,
+        include_uploads=args.uploads,
+        vacuum=args.vacuum,
+        dry_run=not args.yes,
+    )
+    print(json.dumps(result, indent=2, default=str))
+    if result["dry_run"]:
+        print(
+            f"\nDry run: nothing deleted. This would free {human_bytes(result['reclaimable_bytes'])} "
+            f"from {len(result['sessions'])} session(s)."
+            "\nRun the same command with --yes to apply it."
+        )
+    else:
+        print(f"\nFreed {human_bytes(result['reclaimable_bytes'])}.")
+    return 0
+
+
 def cmd_ask(args: argparse.Namespace) -> int:
     from atlas.reasoning.answer import AnswerEngine
 
@@ -188,6 +245,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     stats = sub.add_parser("stats", help="print memory statistics")
     stats.set_defaults(func=cmd_stats)
+
+    storage = sub.add_parser("storage", help="show where data is stored and how large it is")
+    storage.set_defaults(func=cmd_storage)
+
+    purge = sub.add_parser("purge", help="delete remembered sessions or scratch files")
+    purge.add_argument(
+        "--sessions-older-than",
+        type=float,
+        default=None,
+        metavar="DAYS",
+        help="delete sessions finished more than DAYS ago",
+    )
+    purge.add_argument("--session", dest="session_ids", type=int, nargs="+", default=None)
+    purge.add_argument("--all-sessions", action="store_true")
+    purge.add_argument("--eval", action="store_true", help="delete evaluation scratch databases")
+    purge.add_argument("--uploads", action="store_true", help="delete uploaded source files")
+    purge.add_argument("--vacuum", action="store_true", help="compact the SQLite file afterwards")
+    purge.add_argument("--yes", action="store_true", help="actually delete (default is a dry run)")
+    purge.set_defaults(func=cmd_purge)
 
     ask = sub.add_parser("ask", help="ask a question against stored memory")
     ask.add_argument("question", nargs="+")

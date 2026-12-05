@@ -178,6 +178,32 @@ adapter exists but is disabled and reported as unavailable.
 are skipped. The demo pipeline processes every frame because the synthetic detector relies on
 temporal motion; video ingestion uses the sampler.
 
+### Understanding (intelligence)
+
+`backend/atlas/intel/analytics.py` is a read-only layer over the same SQLite memory. It is
+split into independent derivations so each can be tested and trusted on its own:
+
+- **Composition and zones** — grouped counts over `objects` and `observations`, with mean
+detector and identity confidence per class.
+- **Identity health** — the confirmed / hypothesis / tentative split, plus open hypotheses
+and enrollment count.
+- **Anomalies** — inspectable rules: a label fragmented across identities, two same-label
+identities with IoU ≥ 0.6 in the same session, confidence outliers at median ± 2 MAD,
+evidence that never resolved (≥ 75 % tentative), and identities quiet for more than a day.
+Each rule returns its own metric and the object ids that triggered it.
+- **Monocular layout** — the bottom edge of each latest box is treated as the floor contact
+point, giving depth up to scale; horizontal offset is scaled by that depth. Documented as an
+estimate, never as metric 3D.
+- **Explanation** — the stored signals for one identity (recurrence, evidence volume,
+confirmed ratio, span, mean detector confidence), its hypothesis history and relations. Per
+signal weights are *not* invented because they are not persisted.
+- **Visual search** — deterministic filters parsed from a sentence (label, zone, time window,
+confirmed state) with a name/label substring fallback. It does not embed the query, so a
+paraphrase with no matching filter legitimately returns nothing.
+
+The projection of tomorrow's activity is a seasonal-naive hourly mean rescaled by the most
+recent day; it is labelled as a baseline in the response.
+
 ## API surface
 
 | Method | Path | Purpose |
@@ -192,6 +218,9 @@ temporal motion; video ingestion uses the sampler.
 | POST | `/api/ask` | Evidence-backed answer |
 | GET/POST | `/api/hypotheses`, `/api/hypotheses/{id}/resolve`, `/api/merge` | Identity decisions |
 | GET | `/api/audit` | Audit trail |
+| GET | `/api/intelligence`, `/api/intelligence/layout` | Scene report, anomalies, estimated layout |
+| GET | `/api/objects/{id}/explain` | Signals behind one identity decision |
+| POST | `/api/search` | Natural-language evidence search |
 | POST/GET | `/api/eval/run`, `/api/eval/runs` | Evaluation |
 | GET | `/media/...` | Evidence JPEGs |
 
@@ -206,6 +235,14 @@ appropriate for a single-user local system; a multi-user deployment would need a
   with observation count; colour is derived from the label.
 - Fallbacks: no WebGL, `efficient` mode or `prefers-reduced-motion` → SVG circular layout.
 - Data hooks (`useApi`) poll at 20–30 s; jobs are polled every 1.5 s.
+- `PageFlyThrough` renders section transitions with the 2D canvas API only: perspective
+  projected warp particles, an expanding hex portal and a horizon grid. The route swaps at
+  44 % of the 940 ms animation, while the overlay is opaque. A 1.5 s fallback timer in `App`
+  completes the navigation even when `requestAnimationFrame` is throttled by a hidden tab.
+- `Intelligence` draws the estimated layout on a canvas with pointer orbit and wheel zoom; it
+  reads `/api/intelligence` and never stores a local copy of the state.
+- Live Observation can take over the viewport through the Fullscreen API with an in-page
+  overlay fallback when the API is blocked.
 - No client-side mock data: empty states appear until the API returns rows.
 
 ## Trade-offs

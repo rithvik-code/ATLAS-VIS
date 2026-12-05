@@ -156,6 +156,11 @@ class EvalRequest(BaseModel):
     frame_stride: int = 3
 
 
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+    limit: int = Field(default=40, ge=1, le=200)
+
+
 # --------------------------------------------------------------------------
 # serialisation helpers
 # --------------------------------------------------------------------------
@@ -291,6 +296,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "question_answering": "rule-based, evidence-backed",
                 "learned_identity_metric": metric is not None,
                 "object_enrollment": True,
+                "scene_understanding": True,
+                "anomaly_detection": True,
+                "monocular_layout_reconstruction": True,
+                "explainable_identity": True,
                 "open_vocabulary_text_search": False,
                 "vlm_captioning": bool(rt.answers.vlm and rt.answers.vlm.available),
                 "gpu_required": False,
@@ -563,6 +572,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 }
             )
         return {"nodes": nodes, "links": links}
+
+    # -- intelligence (computed, never canned) -------------------------
+    @app.get("/api/intelligence")
+    def intelligence(request: Request) -> dict:
+        from atlas.intel.analytics import scene_report
+
+        return scene_report(runtime(request).db)
+
+    @app.get("/api/intelligence/layout")
+    def intelligence_layout(request: Request, session_id: int | None = None) -> dict:
+        from atlas.intel.analytics import reconstruct_layout
+
+        return reconstruct_layout(runtime(request).db, session_id=session_id)
+
+    @app.get("/api/objects/{object_id}/explain")
+    def object_explain(request: Request, object_id: int) -> dict:
+        from atlas.intel.analytics import explain_object
+
+        payload = explain_object(runtime(request).db, object_id)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="object not found")
+        return payload
+
+    @app.post("/api/search")
+    def search(request: Request, body: SearchRequest) -> dict:
+        from atlas.intel.analytics import visual_search
+
+        return visual_search(runtime(request).db, body.query, limit=body.limit)
 
     # -- reasoning ------------------------------------------------------
     @app.post("/api/ask")

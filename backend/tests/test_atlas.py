@@ -406,3 +406,66 @@ def test_enrolled_object_is_recognised_and_resolver_uses_it(db: Database, tmp_pa
 
     stranger = np.full((240, 320, 3), (200, 40, 40), dtype=np.uint8)
     assert match_enrolled(bank, embedder.embed(stranger[40:200, 60:260]), None) is None
+
+
+def test_purge_removes_session_evidence_and_orphan_objects(db: Database, tmp_path: Path) -> None:
+    from atlas.config import Settings
+    from atlas.maintenance import purge, storage_report
+
+    settings = Settings(data_dir=tmp_path / "data", embedder="local", detector="classical")
+    session_id = store.create_session(
+        db,
+        name="old session",
+        source_type="demo",
+        started_at="2026-01-01T00:00:00+00:00",
+        status="complete",
+    )
+    db.execute(
+        "UPDATE sessions SET ended_at = ? WHERE id = ?",
+        ("2026-01-01T00:00:10+00:00", session_id),
+    )
+    obj = store.create_object(
+        db,
+        label="cup",
+        canonical_name="Cup 1",
+        timestamp=utc_now(),
+        prototype=np.zeros(4, dtype=np.float32),
+        confidence=0.8,
+    )
+    folder = settings.evidence_dir / f"session_{session_id:04d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "frame.jpg").write_bytes(b"x" * 4096)
+    relative = f"evidence/session_{session_id:04d}/frame.jpg"
+    store.add_observation(
+        db,
+        session_id=session_id,
+        object_id=obj,
+        track_id=1,
+        frame_index=0,
+        t_sec=0.0,
+        observed_at="2026-01-01T00:00:05+00:00",
+        label="cup",
+        confidence=0.9,
+        identity_confidence=0.9,
+        identity_state="confirmed",
+        box=(0.1, 0.1, 0.4, 0.4),
+        embedding=np.zeros(4, dtype=np.float32),
+        thumbnail_path=relative,
+        evidence_path=relative,
+    )
+
+    report = storage_report(db, settings)
+    assert report["areas"]["evidence"]["bytes"] >= 4096
+    assert report["counts"]["sessions"] == 1
+
+    preview = purge(db, settings, older_than_days=0, dry_run=True)
+    assert preview["reclaimable_bytes"] >= 4096
+    assert folder.exists()
+    assert db.scalar("SELECT COUNT(*) FROM sessions") == 1
+
+    done = purge(db, settings, older_than_days=0, dry_run=False)
+    assert done["sessions_removed"] == 1
+    assert not folder.exists()
+    assert db.scalar("SELECT COUNT(*) FROM sessions") == 0
+    assert db.scalar("SELECT COUNT(*) FROM observations") == 0
+    assert db.scalar("SELECT COUNT(*) FROM objects") == 0

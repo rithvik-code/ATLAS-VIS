@@ -222,3 +222,30 @@ python -m atlas.cli eval --stride 8  # end-to-end, now using the trained model
 
 Every run is stored in `identity_models` and `training_runs`, and both are rendered in Research
 Lab. Model versions are never overwritten: training always appends and activates.
+
+### 7.6 Larger run (model v5) — and why the numbers differ
+
+```powershell
+cd backend
+python -m atlas.cli train --instances 50 --views 30 --val-instances 15 --seed 42
+```
+
+| Run | Instances (train / calib / test) | Views | Selected | Thresholds | Held-out accuracy | False merges |
+| --- | --- | --- | --- | --- | --- | --- |
+| v4 (seed 7) | 84 / 54 / 18 | 2,496 | lda_16 | 0.9144 / 0.8875 | 0.876 → 0.966 | 0.43 % → 3.21 % |
+| v5 (seed 42) | 210 / 72 / 18 | 9,000 | lda_16 | 0.9587 / 0.9463 | 0.859 → 0.938 | 3.4 % → 3.2 % |
+
+v5 is trained on 3.6× more views but reports a *lower* held-out accuracy than v4. That is not
+a regression being hidden: the split is different (seed 42, 18 test instances drawn from a
+different pool) and v5 selects a much more conservative threshold pair, which trades recall
+for fewer silent merges. The two rows are separate experiments, not a before/after.
+
+End-to-end evaluation with v5 active (`--stride 8`) is unchanged from v4: detection F1 0.504,
+11 identities for 10 ground-truth objects, purity 0.931, 4 switches, change F1 0.476, QA 6/6.
+The bottleneck remains detection, as §7.4 explains. A larger synthetic corpus does not move
+it; labelled real footage would.
+
+**Methodology fix found while running v5:** `run_evaluation` scored QA against the caller's
+database instead of the newly seeded evaluation database. The score therefore depended on what
+the user had recorded (a live session dropped it to 4/6), not on the benchmark. It is now
+scored on `eval_db`, which is reproducible, and the fix is visible in §2's QA row.

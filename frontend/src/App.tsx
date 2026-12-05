@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { api, useApi, type Graph, type GraphNode } from "./lib/api";
 import { PERF_DETAIL, PERF_LABELS, usePerfMode, usePrefersReducedMotion, type PerfMode } from "./lib/theme";
@@ -10,8 +10,18 @@ import Timeline from "./pages/Timeline";
 import SpatialMap from "./pages/SpatialMap";
 import AskAtlas from "./pages/AskAtlas";
 import ResearchLab from "./pages/ResearchLab";
+import Intelligence from "./pages/Intelligence";
+import PageFlyThrough from "./components/PageFlyThrough";
 
-type SectionId = "overview" | "live" | "memory" | "timeline" | "spatial" | "ask" | "research";
+type SectionId =
+  | "overview"
+  | "live"
+  | "intelligence"
+  | "memory"
+  | "timeline"
+  | "spatial"
+  | "ask"
+  | "research";
 
 const SECTIONS: Array<{
   id: SectionId;
@@ -21,6 +31,7 @@ const SECTIONS: Array<{
 }> = [
   { id: "overview", label: "Overview", hint: "System state and memory network", path: "M4 10.5 12 4l8 6.5V20H4z" },
   { id: "live", label: "Live Observation", hint: "Webcam into persistent memory", path: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm10 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" },
+  { id: "intelligence", label: "Intelligence", hint: "Scene understanding, anomalies, layout", path: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1m0-14.2-2.1 2.1M7 17l-2.1 2.1" },
   { id: "memory", label: "Visual Memory", hint: "Objects, evidence and identity", path: "M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v5H4zM13 14h7v5h-7z" },
   { id: "timeline", label: "Timeline", hint: "Change events over time", path: "M12 7v5l3 2M12 3a9 9 0 1 0 9 9" },
   { id: "spatial", label: "Spatial Map", hint: "Verified vs estimated relations", path: "M12 4v6m0 4v6M4 12h6m4 0h6M7 7l3 3m4 4 3 3M17 7l-3 3m-4 4-3 3" },
@@ -53,6 +64,7 @@ export default function App() {
   const [mode, setMode] = usePerfMode();
   const reducedMotion = usePrefersReducedMotion();
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
+  const [flight, setFlight] = useState<{ from: SectionId; to: SectionId } | null>(null);
 
   const status = useApi(() => api.status(), [], 20000);
   const graphState = useApi(() => api.graph(), [], 25000);
@@ -66,9 +78,59 @@ export default function App() {
     window.location.hash = section;
   }, [section]);
 
+  const navigate = useCallback(
+    (to: SectionId) => {
+      if (to === section) return;
+      if (reducedMotion || mode === "efficient") {
+        setSection(to);
+        return;
+      }
+      setFlight((current) => current ?? { from: section, to });
+    },
+    [section, reducedMotion, mode]
+  );
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const index = SECTIONS.findIndex((item) => item.id === section);
+      if (/^[1-9]$/.test(event.key)) {
+        const next = SECTIONS[Number(event.key) - 1];
+        if (next) {
+          event.preventDefault();
+          navigate(next.id);
+        }
+        return;
+      }
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        const delta = event.key === "ArrowRight" ? 1 : -1;
+        const next = SECTIONS[(index + delta + SECTIONS.length) % SECTIONS.length];
+        navigate(next.id);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [navigate, section]);
+
+  // A hidden tab pauses requestAnimationFrame. The canvas transition must never
+  // be able to strand the app on an overlay, so navigation always completes.
+  useEffect(() => {
+    if (!flight) return;
+    const timer = window.setTimeout(() => {
+      setSection(flight.to);
+      setFlight(null);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [flight]);
+
   const handleSelectNode = (node: GraphNode) => {
     setSelectedObject(node.object_id);
-    setSection("memory");
+    navigate("memory");
   };
 
   const refreshAll = () => {
@@ -113,7 +175,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSection(item.id)}
+                onClick={() => navigate(item.id)}
                 className={cx(
                   "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition",
                   active ? "text-white" : "text-slate-400 hover:text-slate-200"
@@ -137,6 +199,10 @@ export default function App() {
         </nav>
 
         <div className="mt-auto space-y-3 pt-6">
+          <p className="px-1 text-[10px] leading-relaxed text-slate-600">
+            <span className="mono text-slate-500">1–8</span> or
+            <span className="mono text-slate-500"> ← →</span> fly between sections
+          </p>
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <div className="label mb-2">Performance</div>
             <div className="flex gap-1 rounded-lg bg-black/40 p-1">
@@ -222,7 +288,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
+              onClick={() => navigate(item.id)}
               className={cx(
                 "whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-medium",
                 item.id === section ? "bg-white/10 text-white" : "text-slate-400"
@@ -259,17 +325,18 @@ export default function App() {
                     graph={graph}
                     mode={mode}
                     onSelect={handleSelectNode}
-                    onNavigate={setSection}
+                    onNavigate={navigate}
                     {...pageProps}
                   />
                 ) : null}
                 {section === "live" ? <LiveObservation {...pageProps} /> : null}
+                {section === "intelligence" ? <Intelligence /> : null}
                 {section === "memory" ? (
                   <VisualMemory selectedId={selectedObject} onSelect={setSelectedObject} {...pageProps} />
                 ) : null}
                 {section === "timeline" ? <Timeline /> : null}
                 {section === "spatial" ? (
-                  <SpatialMap onSelectObject={(id) => { setSelectedObject(id); setSection("memory"); }} />
+                  <SpatialMap onSelectObject={(id) => { setSelectedObject(id); navigate("memory"); }} />
                 ) : null}
                 {section === "ask" ? <AskAtlas /> : null}
                 {section === "research" ? <ResearchLab /> : null}
@@ -278,6 +345,17 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      {flight ? (
+        <PageFlyThrough
+          fromLabel={SECTIONS.find((item) => item.id === flight.from)?.label ?? ""}
+          toLabel={SECTIONS.find((item) => item.id === flight.to)?.label ?? ""}
+          toIndex={SECTIONS.findIndex((item) => item.id === flight.to)}
+          total={SECTIONS.length}
+          onMidpoint={() => setSection(flight.to)}
+          onDone={() => setFlight(null)}
+        />
+      ) : null}
     </div>
   );
 }

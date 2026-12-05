@@ -33,6 +33,9 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
   const sessionRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const mounted = useRef(true);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+
+  const [fullscreen, setFullscreen] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -142,6 +145,53 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
     }
   };
 
+  const toggleFullscreen = useCallback(async () => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+      setFullscreen(false);
+      return;
+    }
+    if (fullscreen) {
+      setFullscreen(false);
+      return;
+    }
+    // Take over the viewport immediately. Native fullscreen is an enhancement:
+    // it can be blocked, or its promise can stay pending without a user gesture,
+    // so the in-page overlay must never wait on it.
+    setFullscreen(true);
+    const request = shell.requestFullscreen?.();
+    if (request) {
+      await Promise.race([
+        request.catch(() => undefined),
+        new Promise((resolve) => window.setTimeout(resolve, 400)),
+      ]);
+    }
+  }, [fullscreen]);
+
+  useEffect(() => {
+    const handler = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", handler);
+    return () => document.removeEventListener("fullscreenchange", handler);
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (event.key === "f" || event.key === "F") {
+        event.preventDefault();
+        void toggleFullscreen();
+      }
+      if (event.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [toggleFullscreen]);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -156,21 +206,32 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
   }, [stopTracks]);
 
   return (
-    <div className="space-y-5">
+    <div
+      ref={shellRef}
+      className={cx(
+        "space-y-5",
+        fullscreen && "fixed inset-0 z-50 overflow-y-auto bg-[#05070f] px-4 py-4 md:px-6"
+      )}
+    >
       <SectionHeader
         eyebrow="live observation"
         title="Record the space you are in"
         subtitle="Frames are captured from your webcam, processed by the same detector, tracker and memory engine as batch ingestion, and persisted as evidence."
         actions={
-          running ? (
-            <button className="btn-ghost" onClick={() => void stop()}>
-              Stop and finalise
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="btn-ghost" onClick={() => void toggleFullscreen()} title="Toggle fullscreen (F)">
+              {fullscreen ? "Exit fullscreen" : "Fullscreen"}
             </button>
-          ) : (
-            <button className="btn-primary" onClick={() => void start()} disabled={starting}>
-              {starting ? "Starting camera…" : "Start live session"}
-            </button>
-          )
+            {running ? (
+              <button className="btn-ghost" onClick={() => void stop()}>
+                Stop and finalise
+              </button>
+            ) : (
+              <button className="btn-primary" onClick={() => void start()} disabled={starting}>
+                {starting ? "Starting camera…" : "Start live session"}
+              </button>
+            )}
+          </div>
         }
       />
 
@@ -178,9 +239,13 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
         <div className="rounded-xl border border-rose/30 bg-rose/10 p-4 text-sm text-rose">{error}</div>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+      <div className={cx("grid gap-4", fullscreen ? "xl:grid-cols-[1fr_380px]" : "xl:grid-cols-[1.5fr_1fr]")}>
         <Glass padded={false} className="overflow-hidden">
-          <div className="relative aspect-video w-full bg-black">
+          <div
+            className={cx("relative w-full bg-black", fullscreen ? "h-[calc(100vh-220px)] min-h-[320px]" : "aspect-video")}
+            onDoubleClick={() => void toggleFullscreen()}
+            title="Double-click to toggle fullscreen"
+          >
             <video
               ref={videoRef}
               playsInline
@@ -222,6 +287,16 @@ export default function LiveObservation({ refreshAll }: { refreshAll: () => void
                   machine.
                 </p>
               </div>
+            ) : null}
+
+            {fullscreen ? (
+              <button
+                type="button"
+                className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-200 hover:border-cyan/50 hover:text-white"
+                onClick={() => void toggleFullscreen()}
+              >
+                exit · esc
+              </button>
             ) : null}
 
             <div className="absolute left-3 top-3 flex gap-2">

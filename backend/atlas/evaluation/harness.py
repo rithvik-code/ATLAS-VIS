@@ -450,7 +450,9 @@ def run_evaluation(
                 _summarise(label, per_scene, latencies, stored, embedder.dim, wall)
             )
 
-    qa = _qa_accuracy(db)
+    # QA must be scored on the freshly seeded evaluation database. Using the
+    # caller's database made the score depend on whatever the user had recorded.
+    qa = _qa_accuracy(eval_db)
     duration = time.perf_counter() - started
     results_doc = {
         "dataset": "atlas-synthetic-demo-v1",
