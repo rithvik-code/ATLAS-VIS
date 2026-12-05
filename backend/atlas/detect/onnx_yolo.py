@@ -124,7 +124,26 @@ class OnnxYoloDetector:
         self._session = ort.InferenceSession(
             str(path), sess_options=options, providers=["CPUExecutionProvider"]
         )
-        self._input_name = self._session.get_inputs()[0].name
+        input_meta = self._session.get_inputs()[0]
+        self._input_name = input_meta.name
+        # A fixed-shape export only accepts the size it was exported at, so trust
+        # the model over the setting; otherwise every frame fails with
+        # "Got: 480 Expected: 640" and the live page just shows a 500.
+        shape = list(input_meta.shape)
+        if len(shape) == 4 and all(isinstance(dim, int) for dim in shape[2:4]):
+            model_size = int(shape[2])
+            if model_size != self._size:
+                logger.warning(
+                    "ONNX model has a fixed %d px input; ignoring ATLAS_YOLO_IMGSZ=%d",
+                    model_size,
+                    self._size,
+                )
+            self._size = model_size
+        else:
+            self._size = int(self._size)
+        logger.info("YOLO input size %d px (dynamic=%s)", self._size, len(shape) == 4 and not all(
+            isinstance(dim, int) for dim in shape
+        ))
         allow = set(self.settings.class_allowlist)
         resolved = {index for index, label in enumerate(_COCO_NAMES) if label in allow}
         self._classes = resolved or None

@@ -511,6 +511,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except HTTPException:
+            raise
+        except Exception as exc:
+            # A bare 500 hides the cause from the person watching the camera; the
+            # detector/tracker failure is the only useful thing in the response.
+            logger.exception("Live frame processing failed")
+            raise HTTPException(
+                status_code=500, detail=f"frame processing failed: {type(exc).__name__}: {exc}"
+            ) from exc
 
     @app.post("/api/live/stop")
     def live_stop(request: Request, session_id: int) -> dict:

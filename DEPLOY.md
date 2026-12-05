@@ -24,7 +24,10 @@ labels real classes — `person`, `cup`, `chair`, `sink`, `oven`, `refrigerator`
 built image: 161 MB resident, 160–275 ms per 640 px frame on a normal CPU core.
 
 `ATLAS_YOLO_IMGSZ=480` is set in `render.yaml` because the free instance has 0.1
-CPU; expect roughly a frame per second there. The dashboard always reports the
+CPU; expect roughly a frame per second there. The shipped ONNX export uses dynamic
+input axes so 480 and 640 both work, and the detector falls back to the model's own
+input size if a fixed-shape export is ever used (a mismatch would otherwise fail
+every frame with a 500). The dashboard always reports the
 detector actually in use in `/api/status`, so a deployment that silently fell
 back to `classical` is visible instead of hidden.
 

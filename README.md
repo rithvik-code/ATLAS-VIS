@@ -315,7 +315,10 @@ data/           atlas.db, evidence/, uploads/, eval/
   still used by the synthetic demo and evaluation scenes, which is what they were
   built for.
   Regenerate them with
-  `yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12` into `models/`.
+  `yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12 dynamic=True` into
+  `models/`. `dynamic=True` matters: a fixed-shape export only accepts the size it
+  was made at, so a deployment running `ATLAS_YOLO_IMGSZ=480` would fail every
+  frame. The detector now also reads the model's own input shape and prefers it.
 - **Nothing here learns new object classes.** YOLO is COCO-pretrained; the identity
   model is trained on your own evidence in the Research Lab. A class outside COCO
   (a specific mug, your own kitchen gadget) is remembered by appearance and
