@@ -14,10 +14,12 @@ frontend/dist/
 .venv/
 venv/
 
-# Model weights: the image uses the classical detector.
-*.pt
-*.onnx
-*.engine
+# Model weights: local checkpoints stay in the build context's dustbin. The one
+# exception is the ONNX export the container actually runs, copied in below.
+**/*.pt
+**/*.engine
+**/*.onnx
+!models/yolov8n.onnx
 
 # Repository and editor noise.
 .git/

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIGRATIONS: list[tuple[int, str]] = [
     (
@@ -221,6 +221,23 @@ MIGRATIONS: list[tuple[int, str]] = [
         5,
         """
         ALTER TABLE identity_models ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
+    (
+        6,
+        """
+        CREATE TABLE IF NOT EXISTS entitlements (
+            email TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            customer_id TEXT,
+            subscription_id TEXT,
+            current_period_end TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_entitlements_customer ON entitlements(customer_id);
+        CREATE INDEX IF NOT EXISTS idx_entitlements_subscription ON entitlements(subscription_id);
         """,
     ),
 ]

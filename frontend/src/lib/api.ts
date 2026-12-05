@@ -592,6 +592,24 @@ export interface LiveFrameResponse {
   };
 }
 
+export interface BillingStatus {
+  enabled: boolean;
+  entitled: boolean;
+  email: string | null;
+  status: string | null;
+  current_period_end: string | null;
+  price_label: string;
+}
+
+export interface BillingConfig {
+  enabled: boolean;
+  configured: boolean;
+  price_label: string;
+  origin: string;
+  mode: string;
+  provider: string;
+}
+
 // ---------------------------------------------------------------------------
 // transport
 // ---------------------------------------------------------------------------
@@ -617,6 +635,11 @@ export const mediaUrl = (path: string | null | undefined): string | null =>
   path ? `${BASE}/media/${path.replace(/^\/+/, "")}` : null;
 
 export const api = {
+  billingStatus: () => request<BillingStatus>("/api/billing/status"),
+  billingConfig: () => request<BillingConfig>("/api/billing/config"),
+  billingCheckout: () => request<{ url: string }>("/api/billing/checkout", { method: "POST" }),
+  billingSession: (sessionId: string) =>
+    request<BillingStatus>(`/api/billing/session?session_id=${encodeURIComponent(sessionId)}`),
   status: () => request<Status>("/api/status"),
   graph: () => request<Graph>("/api/graph"),
   objects: (search?: string) =>
@@ -699,7 +722,12 @@ export interface ApiState<T> {
   reload: () => void;
 }
 
-export function useApi<T>(loader: () => Promise<T>, deps: unknown[] = [], intervalMs = 0): ApiState<T> {
+export function useApi<T>(
+  loader: () => Promise<T>,
+  deps: unknown[] = [],
+  intervalMs = 0,
+  enabled = true
+): ApiState<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -709,6 +737,11 @@ export function useApi<T>(loader: () => Promise<T>, deps: unknown[] = [], interv
 
   useEffect(() => {
     let cancelled = false;
+    // A gated dashboard must not hammer routes that will answer 402.
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     const run = async () => {
       try {
         const result = await loaderRef.current();
@@ -734,7 +767,7 @@ export function useApi<T>(loader: () => Promise<T>, deps: unknown[] = [], interv
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce, intervalMs]);
+  }, [...deps, nonce, intervalMs, enabled]);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
   return { data, error, loading, reload };

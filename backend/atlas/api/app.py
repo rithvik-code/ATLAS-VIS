@@ -19,12 +19,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from atlas.billing import COOKIE_MAX_AGE, COOKIE_NAME, Billing, BillingUnavailable
 from atlas.config import Settings, get_settings
 from atlas.db import Database, utc_now
 from atlas.detect import create_detector
@@ -51,6 +52,7 @@ class Runtime:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.db = Database(settings.database_path)
+        self.billing = Billing(settings, self.db)
         self.embedder = create_embedder(settings)
         self.detector = create_detector(settings)
         self.engine = MemoryEngine(self.db, settings, self.detector, self.embedder)
@@ -258,6 +260,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def runtime(request: Request) -> Runtime:
         return request.app.state.runtime
 
+    # -- paid access gate ------------------------------------------------
+    # Only the memory routes are gated: the dashboard bundle and the paywall
+    # itself must load, otherwise a locked-out browser would see nothing.
+    @app.middleware("http")
+    async def paywall_gate(request: Request, call_next):
+        rt = getattr(request.app.state, "runtime", None)
+        billing = getattr(rt, "billing", None)
+        if billing is None or not billing.enabled or request.method == "OPTIONS":
+            return await call_next(request)
+        path = request.url.path
+        if path == "/api/health" or path.startswith("/api/billing/"):
+            return await call_next(request)
+        if path.startswith("/api/") or path.startswith("/media/"):
+            if not billing.has_access(request):
+                return JSONResponse(
+                    {"detail": "active subscription required", "paywall": True},
+                    status_code=402,
+                )
+        return await call_next(request)
+
+    def origin(request: Request, settings: Settings) -> str:
+        if settings.public_url:
+            return settings.public_url
+        return str(request.base_url).rstrip("/")
+
+    def grant_cookie(response: Response, billing: Billing, email: str) -> None:
+        response.set_cookie(
+            COOKIE_NAME,
+            billing.issue(email),
+            max_age=COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            secure=billing.secure_cookie,
+            path="/",
+        )
+
     # -- health / status ------------------------------------------------
     @app.get("/api/health")
     def health(request: Request) -> dict:
@@ -269,6 +307,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "embedder": rt.embedder.name,
             "vector_backend": rt.engine.index.backend,
         }
+
+    # -- billing --------------------------------------------------------
+    @app.get("/api/billing/config")
+    def billing_config(request: Request) -> dict:
+        rt = runtime(request)
+        return rt.billing.public_config(origin(request, rt.settings))
+
+    @app.get("/api/billing/status")
+    def billing_status(request: Request) -> dict:
+        return runtime(request).billing.status(request)
+
+    @app.post("/api/billing/checkout")
+    def billing_checkout(request: Request) -> dict:
+        rt = runtime(request)
+        try:
+            return {"url": rt.billing.checkout_url(origin(request, rt.settings))}
+        except BillingUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:  # stripe.error.* and transport failures
+            logger.warning("Stripe checkout failed: %s", exc)
+            raise HTTPException(
+                status_code=502, detail=f"Stripe rejected the checkout: {exc}"
+            ) from exc
+
+    @app.get("/api/billing/session")
+    def billing_session(request: Request, session_id: str, response: Response) -> dict:
+        rt = runtime(request)
+        try:
+            email = rt.billing.complete_checkout(session_id)
+        except BillingUnavailable as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.warning("Stripe session verification failed: %s", exc)
+            raise HTTPException(
+                status_code=502, detail=f"could not verify this checkout: {exc}"
+            ) from exc
+        grant_cookie(response, rt.billing, email)
+        return rt.billing.status_from_email(email)
+
+    @app.post("/api/billing/webhook")
+    async def billing_webhook(request: Request) -> dict:
+        rt = runtime(request)
+        payload = await request.body()
+        try:
+            return rt.billing.handle_webhook(payload, request.headers.get("stripe-signature"))
+        except BillingUnavailable as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/billing/logout")
+    def billing_logout(response: Response) -> dict:
+        response.delete_cookie(COOKIE_NAME, path="/")
+        return {"signed_out": True}
 
     @app.get("/api/status")
     def status(request: Request) -> dict:

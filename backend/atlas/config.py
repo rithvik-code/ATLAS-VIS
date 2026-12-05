@@ -48,15 +48,25 @@ class Settings:
     models_dir: Path | None = None
 
     # --- detection -------------------------------------------------------
-    detector: str = "auto"  # auto | yolo | classical
+    # auto | onnx | yolo | classical. `auto` prefers the ONNX YOLOv8 model (no
+    # torch, small enough for a 512 MB host), then Ultralytics, then classical.
+    detector: str = "auto"
     yolo_model: str = "yolov8n.pt"
+    onnx_model: str = "models/yolov8n.onnx"
     yolo_imgsz: int = 640
     yolo_conf: float = 0.30
     device: str = "cpu"  # cpu | cuda | auto
+    # COCO classes ATLAS is allowed to remember. Everything a room can hold is
+    # kept; the long tail (traffic lights, sports gear) is not.
     class_allowlist: tuple[str, ...] = (
-        "person", "laptop", "chair", "bottle", "cup", "backpack", "book",
-        "cell phone", "keyboard", "mouse", "tv", "dining table", "potted plant",
-        "remote", "clock", "vase", "scissors", "teddy bear",
+        "person", "bicycle", "car", "motorcycle", "bus", "truck", "bench",
+        "cat", "dog", "backpack", "handbag", "suitcase", "bottle", "wine glass",
+        "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich",
+        "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake",
+        "chair", "couch", "potted plant", "bed", "dining table", "toilet", "tv",
+        "laptop", "mouse", "remote", "keyboard", "cell phone", "microwave",
+        "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase",
+        "scissors", "teddy bear", "hair drier", "toothbrush",
     )
 
     # --- tracking / identity --------------------------------------------
@@ -87,6 +97,17 @@ class Settings:
     vlm_enabled: bool = False
     vlm_model: str = "Qwen/Qwen2-VL-2B-Instruct"
 
+    # --- billing (optional) ----------------------------------------------
+    # off | auto | on. `auto` enables the paywall only when a Stripe key and
+    # price are both present, so a local install stays open by default.
+    paywall: str = "auto"
+    stripe_secret_key: str = ""
+    stripe_price_id: str = ""
+    stripe_webhook_secret: str = ""
+    price_label: str = "$5 / month"
+    public_url: str = ""
+    access_secret: str = ""
+
     # --- runtime ---------------------------------------------------------
     log_level: str = "INFO"
     cors_origins: tuple[str, ...] = ("http://localhost:5175", "http://127.0.0.1:5175", "http://localhost:5173", "http://127.0.0.1:5173")
@@ -109,6 +130,7 @@ class Settings:
             data_dir=data_dir,
             detector=_env("DETECTOR", "auto"),
             yolo_model=_env("YOLO_MODEL", "yolov8n.pt"),
+            onnx_model=_env("ONNX_MODEL", "models/yolov8n.onnx"),
             yolo_imgsz=_env_int("YOLO_IMGSZ", 640),
             yolo_conf=_env_float("YOLO_CONF", 0.30),
             device=_env("DEVICE", "cpu"),
@@ -129,6 +151,13 @@ class Settings:
             allow_model_download=_env_bool("ALLOW_MODEL_DOWNLOAD", False),
             vlm_enabled=_env_bool("VLM_ENABLED", False),
             log_level=_env("LOG_LEVEL", "INFO"),
+            paywall=_env("PAYWALL", "auto"),
+            stripe_secret_key=_env("STRIPE_SECRET_KEY", ""),
+            stripe_price_id=_env("STRIPE_PRICE_ID", ""),
+            stripe_webhook_secret=_env("STRIPE_WEBHOOK_SECRET", ""),
+            price_label=_env("PRICE_LABEL", "$5 / month"),
+            public_url=_env("PUBLIC_URL", "").rstrip("/"),
+            access_secret=_env("ACCESS_SECRET", ""),
         )
 
 

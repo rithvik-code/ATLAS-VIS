@@ -255,12 +255,26 @@ docker build -t atlas .
 docker run --rm -p 8010:8010 -v "$PWD/data:/data" atlas   # http://127.0.0.1:8010
 ```
 
-The image is CPU-only and leaves out torch/ultralytics so it fits in 512 MB; the
-detector is the built-in `classical` baseline there. **Render's free disk is
+The image is CPU-only and leaves out torch/ultralytics so it fits in 512 MB, but
+detection is still real: YOLOv8n exported to ONNX (`models/yolov8n.onnx`) runs
+through onnxruntime and labels actual classes (`person`, `cup`, `sink`, ...). The
+classical baseline is only the last-resort fallback when those weights are
+missing. **Render's free disk is
 ephemeral** — memory is lost whenever the service redeploys, restarts or sleeps.
 For a free host that keeps the memory, use an Oracle Cloud Always Free VM with a
 block volume at `/data`. Hosting trade-offs, exact steps, and the reason ATLAS
 must not be exposed publicly without auth are in [DEPLOY.md](DEPLOY.md).
+
+### Charging for access (optional)
+
+A hosted instance can be gated behind a Stripe subscription. Nothing is on by
+default: the paywall only activates when `ATLAS_STRIPE_SECRET_KEY` and
+`ATLAS_STRIPE_PRICE_ID` are set (or `ATLAS_PAYWALL=on`), so a local install stays
+unlocked. When it is on, every `/api/*` and `/media/*` route except `/api/health`
+and `/api/billing/*` answers `402` without a paid cookie, and the dashboard shows
+a paywall instead of memory. Access is a signed httpOnly cookie tied to one
+browser — no accounts, no passwords, no email loop. Setup and caveats are in
+[DEPLOY.md](DEPLOY.md#option-b--charging-for-access-stripe).
 
 ## Project layout
 
@@ -268,7 +282,7 @@ must not be exposed publicly without auth are in [DEPLOY.md](DEPLOY.md).
 backend/
   atlas/
     config.py db.py schemas.py logging_setup.py
-    detect/     classical.py yolo.py factory
+    detect/     onnx_yolo.py yolo.py classical.py factory
     track/      tracker.py
     embed/      local.py clip.py factory
     memory/     store.py index.py identity.py spatial.py changes.py engine.py
@@ -292,10 +306,17 @@ data/           atlas.db, evidence/, uploads/, eval/
 
 ## Honest limitations
 
-- The **CPU baseline detector** needs a static camera and a background plate; it detects
-  appearance change, not objects in a single frame. It is the default for the offline demo.
-  YOLO is used automatically when `ultralytics` is installed (it is in this environment), but
-  it also fails on the flat synthetic render, which is why the demo uses the baseline.
+- **Detector choice decides the labels.** `auto` prefers YOLOv8n on ONNX Runtime
+  (`models/yolov8n.onnx`, 80 COCO classes, no torch), then Ultralytics, then the
+  CPU baseline. The baseline detects appearance change against a background plate
+  and can only guess phases/colours, so it produces generic `object` entries on
+  real footage — if the dashboard shows those, the ONNX weights are missing.
+  Regenerate them with
+  `yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12` into `models/`.
+- **Nothing here learns new object classes.** YOLO is COCO-pretrained; the identity
+  model is trained on your own evidence in the Research Lab. A class outside COCO
+  (a specific mug, your own kitchen gadget) is remembered by appearance and
+  identity, not by name.
 - The **local appearance descriptor** is a handcrafted feature, not a deep embedding. The
   trained projection makes it considerably more separable (see EXPERIMENTS.md), but the same
   object can still split into two identities across sessions. Those splits stay visible as

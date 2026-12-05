@@ -15,14 +15,23 @@ pydantic>=2.6
 faiss-cpu>=1.7 ; platform_system != "Darwin"
 
 # --- detection ------------------------------------------------------------
-# Optional: enables the YOLO detector. Pulls in torch (~2 GB). Without it,
-# ATLAS uses the built-in CPU background-subtraction detector.
+# YOLOv8n through onnxruntime: the real COCO detector without torch. Needs the
+# ONNX weights in models/ (see README). Without them ATLAS falls back to the
+# classical baseline, which can only label generic shapes.
+onnxruntime>=1.17
+
+# Optional: the Ultralytics stack (torch, ~250 MB+) can run the .pt model instead.
 # ultralytics>=8.2
 
 # --- optional semantics ---------------------------------------------------
 # CLIP embeddings (ATLAS_EMBEDDER=clip) need torch + transformers:
 # torch>=2.2
 # transformers>=4.40
+
+# --- billing ----------------------------------------------------------------
+# Needed only when the paywall is enabled (ATLAS_STRIPE_SECRET_KEY + a price).
+# The API stays importable without it: billing raises a clear error instead.
+stripe>=8.0
 
 # --- development ----------------------------------------------------------
 pytest>=8.0

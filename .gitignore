@@ -20,6 +20,10 @@ frontend/dist/
 *.onnx
 *.engine
 !yolov8n.pt.placeholder
+# Exception: the ONNX export of YOLOv8n is the detector the container runs, so it
+# is committed. Without it a deployment silently falls back to the classical
+# baseline and every object is just "Object".
+!models/yolov8n.onnx
 
 # secrets and local config
 .env

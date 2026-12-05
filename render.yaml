@@ -10,13 +10,18 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/status
+    # /api/health, not /api/status: the paywall gates status behind a
+    # subscription, and a gated health check would fail every deploy.
+    healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: ATLAS_DATA_DIR
         value: /data
       - key: ATLAS_DETECTOR
-        value: classical
+        value: auto
+      # 480 px keeps a frame at roughly half a second on a 0.1-CPU instance.
+      - key: ATLAS_YOLO_IMGSZ
+        value: "480"
       - key: ATLAS_EMBEDDER
         value: local
       - key: ATLAS_LOG_LEVEL

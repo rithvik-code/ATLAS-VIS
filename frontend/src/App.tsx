@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { api, useApi, type Graph, type GraphNode } from "./lib/api";
 import { PERF_DETAIL, PERF_LABELS, usePerfMode, usePrefersReducedMotion, type PerfMode } from "./lib/theme";
-import { cx, PerfPill } from "./components/ui";
+import { cx, PerfPill, Spinner } from "./components/ui";
 import Overview from "./pages/Overview";
 import LiveObservation from "./pages/LiveObservation";
 import VisualMemory from "./pages/VisualMemory";
@@ -12,6 +12,7 @@ import AskAtlas from "./pages/AskAtlas";
 import ResearchLab from "./pages/ResearchLab";
 import Intelligence from "./pages/Intelligence";
 import PageFlyThrough from "./components/PageFlyThrough";
+import Paywall from "./pages/Paywall";
 
 type SectionId =
   | "overview"
@@ -66,8 +67,11 @@ export default function App() {
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const [flight, setFlight] = useState<{ from: SectionId; to: SectionId } | null>(null);
 
-  const status = useApi(() => api.status(), [], 20000);
-  const graphState = useApi(() => api.graph(), [], 25000);
+  const billing = useApi(() => api.billingStatus(), [], 60000);
+  const locked = Boolean(billing.data?.enabled && !billing.data.entitled);
+  const gateKnown = Boolean(billing.data) || Boolean(billing.error);
+  const status = useApi(() => api.status(), [locked], 20000, gateKnown && !locked);
+  const graphState = useApi(() => api.graph(), [locked], 25000, gateKnown && !locked);
 
   const graph: Graph = useMemo(
     () => graphState.data ?? { nodes: [], links: [] },
@@ -137,6 +141,24 @@ export default function App() {
     status.reload();
     graphState.reload();
   };
+
+  // The server gates the memory routes, so a locked-out browser only ever gets
+  // the paywall. Nothing here fakes access: `entitled` comes from the API.
+  if (locked && billing.data) {
+    return <Paywall status={billing.data} onRecheck={billing.reload} />;
+  }
+
+  if (billing.loading && !billing.data && !billing.error) {
+    return (
+      <div className="relative flex h-screen w-screen items-center justify-center">
+        <div className="app-background" />
+        <div className="app-grid" />
+        <div className="relative">
+          <Spinner label="Checking access…" />
+        </div>
+      </div>
+    );
+  }
 
   const stats = status.data?.stats;
   const online = Boolean(status.data) && !status.error;

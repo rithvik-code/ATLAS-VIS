@@ -3,10 +3,11 @@
 #   docker build -t atlas .
 #   docker run --rm -p 8010:8010 -v atlas-data:/data atlas
 #
-# CPU-only on purpose: no torch and no ultralytics in the image, so the detector
-# is the built-in background-subtraction baseline (ATLAS_DETECTOR=classical) and the
-# image stays under ~1 GB instead of ~4 GB. Memory (SQLite + evidence JPEGs) lives
-# in /data — mount a volume to keep it across restarts.
+# CPU-only on purpose: no torch and no ultralytics in the image. Detection runs
+# the real YOLOv8n COCO model through onnxruntime instead (models/yolov8n.onnx),
+# which costs ~10 MB of dependency rather than torch's hundreds, and the image
+# stays near 1 GB instead of ~4 GB. Memory (SQLite + evidence JPEGs) lives in
+# /data — mount a volume to keep it across restarts.
 
 # --- stage 1: dashboard ------------------------------------------------------
 FROM oven/bun:1 AS web
@@ -24,7 +25,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/app/backend \
     ATLAS_DATA_DIR=/data \
-    ATLAS_DETECTOR=classical \
+    ATLAS_DETECTOR=auto \
+    ATLAS_YOLO_IMGSZ=640 \
     ATLAS_DEVICE=cpu
 
 # libgl1 + libglib2.0-0 are what opencv-python links against in a slim image.
@@ -42,6 +44,9 @@ RUN pip install -r backend/requirements.txt \
 
 COPY backend/ backend/
 COPY --from=web /app/frontend/dist frontend/dist
+# YOLOv8n exported to ONNX (~13 MB). This is what makes the container label
+# "person", "cup", "sink" instead of falling back to the classical baseline.
+COPY models/ models/
 
 RUN useradd --create-home atlas \
     && mkdir -p /data \
